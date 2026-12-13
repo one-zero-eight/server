@@ -8,12 +8,12 @@ Validation runs on PRs and main. Only a push to main or a manual run on main in
 | --- | --- |
 | unset (default) | Validation only |
 | `staging` | Validate, then call the staging webhook |
-| `all` | Validate → staging → production → authorize internal pull |
+| `all` | Validate → staging → production → internal webhook |
 
 Use the `staging`, `production` and `supervisor` GitHub environments. Restrict deployments
-to main and configure required reviewers as appropriate. The supervisor job **authorizes**
-the timer; it does not report whether the internal server has applied the commit.
-Check the timer journal and the deployed SHA separately.
+to main and configure required reviewers before adding credentials. Each deployment
+job waits for the final success line from its own Deployer instance. The internal job
+uses the existing `supervisor` environment and checks both Compose projects.
 
 ## Host prerequisites
 
@@ -51,18 +51,29 @@ This fetches Git metadata and locks the local checkout but does not advance HEAD
 change services. It checks Compose rendering, Promtail labels, Loki volume identity on
 internal, and local readiness. It is not a test of API credentials or write permissions.
 
-## Staging first, then production
+## Webhook configuration
 
-1. Update the [Deployer service](../deployer/README.md#updating) on **one host at a time**
+Use one Deployer instance and one independent configuration key per host. The
+following base URLs match the production gateway layout; the internal location
+must be provisioned separately as described below. Do not append the endpoint
+or query string to the secret: `request.sh` does that.
+
+| GitHub environment | Host | `MONITORING_DEPLOYER_URL` |
+| --- | --- | --- |
+| staging | inh-staging | `https://api.innohassle.ru/deployer/staging-v0` |
+| production | inh-production | `https://api.innohassle.ru/deployer/v0` |
+| supervisor | inh-internal | `https://api.innohassle.ru/deployer/internal-v0` |
+
+1. On staging and production, update the [existing Deployer](../deployer/README.md#updating)
    to a reviewed revision containing `POST /deploy-config`. Its checkout is separate
-   from the monitoring checkout. Coordinate restarts with existing deploys. Ensure
-   the service identity is authorized to manage the monitoring checkout: the default
-   `deployer` user cannot update a checkout owned by `ozzy`. Have the administrator
-   explicitly provision ownership and access on these two hosts before enabling.
-2. Add the following top-level mapping to the service's **private** settings file.
-   Keep existing application secrets and repositories unchanged. Use an independent
-   random key per environment (e.g. 32 random bytes encoded in hex), never the global
-   application key. Limit settings access to the service user (mode 0600).
+   from the monitoring checkout. Coordinate restarts with existing deploys. The
+   default user `deployer` cannot manage a checkout owned by `ozzy`. Have the host
+   administrator arrange checkout ownership, access to the Docker socket and
+   required local settings first. Run the preflight above as that user.
+2. Add this top-level mapping to each service's **private** settings file. Keep
+   existing application keys and repositories unchanged. Generate a different
+   random key per environment (e.g. 32 random bytes encoded in hex). Do not use
+   the application key. Limit settings access to the service identity (0600).
 
 ```yaml
 config_repositories:
@@ -71,34 +82,62 @@ config_repositories:
     webhook_secret: <dedicated-random-secret>
 ```
 
-3. Use the existing HTTPS reverse proxy. Allow the new route only where intended;
-   don't expose the raw service port. Set these **environment secrets** on the
-   `server` repo: `MONITORING_DEPLOYER_URL` (HTTPS base URL including any prefix),
-   `MONITORING_WEBHOOK_SECRET` (the matching key), optional `DEPLOYER_PROXY`.
-   No cross-environment fallback is used. Do not put keys in variables or logs.
-4. First set the repository variable to `staging` and manually run the workflow on
-   main. Confirm the final success line, host readiness and ingestion in Loki. Only
-   then provision production and switch to `all`. A skipped or failed staging job
-   cannot promote production. A new main commit invalidates an older request.
+3. Configure the matching **environment secrets** on the `server` repository:
+   `MONITORING_DEPLOYER_URL`, `MONITORING_WEBHOOK_SECRET` and, if needed,
+   `DEPLOYER_PROXY`. Don't put credentials in the repository or Actions variables.
+   Don't define shared fallback secrets at repository/organization scope.
+4. First set the repository variable `MONITORING_ROLLOUT` to `staging` and dispatch
+   the workflow on main. Confirm readiness and ingestion in Loki. Set it to `all`
+   only after provisioning both other hosts. A failure prevents subsequent jobs;
+   a newer main commit invalidates an older request.
 
-## Internal host (outbound only)
+## Internal Deployer and gateway
 
-No new listener, SSH credentials or GitHub token. The timer queries the public GitHub
-Actions API over HTTPS for the current upstream SHA. It requires the latest matching
-push/dispatch run and the exact `Authorize internal sync` job in that attempt to have
-succeeded. Skips, PRs, unrelated/old runs and API failures never grant approval.
-Polling needs access to GitHub and api.github.com. The API lookup is skipped when the
-checkout and the last applied SHA already match. From the reviewed release tree:
+No timer or GitHub API token is needed on internal. Use a separate Deployer
+checkout and service identity as on the other hosts. Follow the [service setup](../deployer/README.md#server-setup)
+for prerequisites and the service account. If the application directory is empty,
+clone the reviewed main branch into `/srv/innohassle/deployer` as that user first.
+Initialize its private `deployer/settings.yaml` with the mapping above and these
+additional top-level fields. The global key is required by the application, but
+no image or static repositories are enabled. Generate it independently and keep
+it off GitHub.
+
+```yaml
+webhook_secret: <separate-random-global-secret>
+app_root_path: /deployer/internal-v0
+repositories: {}
+```
+
+Use [the internal systemd unit](deployer-internal.service) **instead of** the generic
+example. Verify the private addresses for vm23 and vm21, restrict TCP/9999 to the
+production gateway at the host/network firewall, and allow only the trusted private
+link between them. The forwarded-IP option is not a firewall. Do not expose port
+9999 to the Internet. On internal, from the approved release tree:
 
 ```bash
-# Run this as the monitoring user. Waiting for approval is expected before rollout.
-/usr/local/libexec/inh-deploy-monitoring --poll --check
-# Review User=ozzy and the paths in the unit first.
-sudo install -m 0644 monitoring/inh-monitoring-sync.{service,timer} /etc/systemd/system/
+sudo -u deployer -H sh -c 'cd /srv/innohassle/deployer/deployer && /usr/local/bin/uv sync --frozen'
+sudo install -m 0644 monitoring/deployer-internal.service /etc/systemd/system/deployer.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now inh-monitoring-sync.timer
-systemctl list-timers inh-monitoring-sync.timer
-journalctl -u inh-monitoring-sync.service -n 30
+sudo systemctl enable --now deployer.service
+sudo systemctl is-active deployer.service
+```
+
+On **production**, install [the location snippet](../nginx/deployer-internal.location)
+in the live Nginx configuration directory mounted at `/etc/nginx/conf.d`, and add
+`include /etc/nginx/conf.d/deployer-internal.location;` once inside the existing
+`api.innohassle.ru` server block next to the staging route. Keep the .location
+extension so it isn't included at HTTP scope. Back up the live config outside the
+include path; **do not replace** the live API virtual host with the repository example.
+Validate with `docker exec nginx nginx -t` before `docker exec nginx nginx -s reload`.
+The existing HTTPS edge must forward this path without buffering. Only the exact
+configuration POST is proxied, not image/static deployments or API docs.
+
+Without credentials, the following must return 401 without triggering a deploy:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' \
+  --data '{"commit":"0000000000000000000000000000000000000000"}' \
+  'https://api.innohassle.ru/deployer/internal-v0/deploy-config?repository=one-zero-eight/server'
 ```
 
 ## Verification and recovery
@@ -112,14 +151,14 @@ when changing Promtail, and point-in-time backups before changing storage.
 Check `git status -sb`, `git rev-parse HEAD` and `git rev-parse --verify origin/main`
 in the monitoring checkout. The success marker `.git/monitoring-applied` must also
 match; a failed reload may have moved HEAD. Fix the issue and rerun on main to retry.
-A green internal authorization job alone is insufficient. Roll back via a reviewed
-revert on main, not a hard reset. To pause, unset the variable and stop the timer;
-stop any pending deployment and check for already authorized runs. No action removes
-volumes or rolls back data automatically.
+Check the job result, service journal and ingestion for each host. Roll back via a
+reviewed revert on main, not a hard reset. To pause, unset the rollout variable and
+check in-flight runs. No action removes volumes or rolls back data automatically.
 
 Local validation from the repo root:
 
 ```bash
 (cd deployer && uv run --frozen --with pytest --with httpx python -m pytest -q . ../monitoring)
 bash monitoring/validate.sh
+bash monitoring/test-internal.sh  # isolated Nginx + Deployer; no deployment
 ```

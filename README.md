@@ -58,8 +58,8 @@ All servers are monitored:
 ## Deploy
 
 [Monitoring rollout and recovery](monitoring/README.md) describes the GitHub-hosted
-workflow, scoped Deployer API hooks and the outbound-only internal timer. Deployment
-is **off by default** until provisioned. The steps below are for initial setup.
+workflow and scoped Deployer API webhooks for staging, production and internal.
+Deployment is **off by default** until provisioned. The steps below are for initial setup.
 
 ### Set up
 

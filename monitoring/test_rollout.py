@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-import sync
 
 HERE = Path(__file__).parent
 SHA = "a" * 40
@@ -17,72 +16,26 @@ def test_workflow_rollout_contract():
         "jobs"
     ]
     assert all(j["runs-on"] == "ubuntu-latest" for j in jobs.values())
-    for name, previous in (("staging", "validate"), ("production", "staging")):
-        assert jobs[name]["environment"] == name
-        assert jobs[name]["needs"] == previous
-        assert "vars.MONITORING_ROLLOUT" in jobs[name]["if"]
-    assert jobs["staging"]["steps"] == jobs["production"]["steps"]
-    assert jobs["authorize-internal"]["name"] == "Authorize internal sync"
-    assert jobs["authorize-internal"]["needs"] == "production"
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "ok",
-        "skipped",
-        "failed",
-        "stale",
-        "pending",
-        "fork",
-        "pr",
-        "wrong_job",
-        "branch",
-    ],
-)
-def test_internal_gate(monkeypatch, case):
-    run = dict(
-        id=45,
-        run_attempt=3,
-        event="push",
-        head_branch="main",
-        head_sha=SHA,
-        head_repository={"full_name": "one-zero-eight/server"},
-        status="completed",
-        conclusion="success",
-    )
-    job = dict(name="Authorize internal sync", conclusion="success")
-    if case == "skipped":
-        job["conclusion"] = "skipped"
-    if case == "failed":
-        run["conclusion"] = "failure"
-    if case == "stale":
-        run["head_sha"] = "b" * 40
-    if case == "pending":
-        run["status"] = "queued"
-    if case == "fork":
-        run["head_repository"]["full_name"] = "other/server"
-    if case == "pr":
-        run["event"] = "pull_request"
-    if case == "wrong_job":
-        job["name"] = "validate"
-    if case == "branch":
-        run["head_branch"] = "feature"
-
-    def api(path):
-        if path.startswith("workflows/deploy.yaml/runs?"):
-            assert f"head_sha={SHA}" in path
-            return {"workflow_runs": [run]}
-        assert path == "runs/45/attempts/3/jobs"
-        return {"jobs": [job]}
-
-    monkeypatch.setattr(sync, "github", api)
-    assert sync.approved(SHA) == (case == "ok")
-
-
-def test_no_poll_on_api_hosts():
-    with pytest.raises(RuntimeError, match="Polling"):
-        sync.sync("inh-staging", None)
+    assert set(jobs) == {"validate", "staging", "production", "internal"}
+    for name, previous, environment in (
+        ("staging", "validate", "staging"),
+        ("production", "staging", "production"),
+        ("internal", "production", "supervisor"),
+    ):
+        job = jobs[name]
+        assert job["environment"] == environment
+        assert job["needs"] == previous
+        assert "vars.MONITORING_ROLLOUT" in job["if"]
+        if name != "staging":
+            assert f"needs.{previous}.result == 'success'" in job["if"]
+            assert "vars.MONITORING_ROLLOUT == 'all'" in job["if"]
+        assert job["steps"] == jobs["staging"]["steps"]
+        step = job["steps"][-1]
+        assert step["run"] == "bash monitoring/request.sh"
+        assert step["env"]["DEPLOYER_URL"] == "${{ secrets.MONITORING_DEPLOYER_URL }}"
+        assert (
+            step["env"]["WEBHOOK_SECRET"] == "${{ secrets.MONITORING_WEBHOOK_SECRET }}"
+        )
 
 
 @pytest.mark.parametrize(

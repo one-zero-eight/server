@@ -30,6 +30,8 @@ jobs:
           git diff --exit-code -- settings.schema.yaml
       - name: Validate monitoring configuration
         run: bash monitoring/validate.sh
+      - name: Exercise the internal webhook through an isolated HTTPS proxy
+        run: bash monitoring/test-internal.sh
 
   staging:
     needs: validate
@@ -68,13 +70,19 @@ jobs:
           DEPLOYER_PROXY: ${{ secrets.DEPLOYER_PROXY }}
         run: bash monitoring/request.sh
 
-  authorize-internal:
-    # sync.py checks this exact job name and its result, not just workflow success.
-    name: Authorize internal sync
+  internal:
     needs: production
-    if: needs.production.result == 'success'
+    if: needs.production.result == 'success' && vars.MONITORING_ROLLOUT == 'all'
     environment: supervisor
     runs-on: ubuntu-latest
-    permissions: {}
+    timeout-minutes: 40
     steps:
-      - run: echo 'Authorized this commit for the internal pull timer.'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Request deployment of this main commit
+        env:
+          DEPLOYER_URL: ${{ secrets.MONITORING_DEPLOYER_URL }}
+          WEBHOOK_SECRET: ${{ secrets.MONITORING_WEBHOOK_SECRET }}
+          DEPLOYER_PROXY: ${{ secrets.DEPLOYER_PROXY }}
+        run: bash monitoring/request.sh
