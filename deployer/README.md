@@ -4,7 +4,22 @@ Webhook service that deploys applications on a server. GitHub Actions calls the 
 
 ## API
 
-All endpoints require `Authorization: Bearer <webhook_secret>`.
+Requests use bearer authentication. Image and static deployments use the global
+`webhook_secret`. Configuration deployments use a separate repository-specific key.
+
+### `POST /deploy-config?repository=one-zero-eight/server`
+
+Opt in with `config_repositories` (see [settings.example.yaml](settings.example.yaml)).
+Use an absolute, executable, locally installed script and a unique random key of at
+least 32 characters per host and repository. No configuration deployments are
+allowed by default. Keep the settings file readable only by the service account.
+
+The only JSON field is `{"commit":"<40 lowercase hex digits>"}`. The API runs
+`<script> --commit <sha>` without a shell under the same per-repository lock and
+timeout as image deployments. The host script must check the SHA against the trusted
+remote main branch and select the permitted Compose projects. Neither the script,
+the Git remote, nor the service list comes from the caller. A streamed response is
+successful only if its **last line** is `Deployment completed successfully`.
 
 ### `POST /deploy`
 
