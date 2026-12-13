@@ -16,6 +16,7 @@ from anyio import CancelScope, to_thread
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
 from config import settings
@@ -213,24 +214,24 @@ def deploy_stream(
     ref: str,
     services: list[str],
 ) -> Generator[str]:
-    work_dir = deploy_script.parent
+    yield from _script_stream(
+        repository, _build_deploy_command(deploy_script, image_id, services), ref
+    )
+
+
+def _script_stream(repository: str, command: list[str], ref: str) -> Generator[str]:
     lock = _deploy_lock(repository)
     if not (yield from _acquire_deploy_lock(lock, repository)):
         return
     try:
         process: subprocess.Popen[str] | None = None
         logger.info(
-            "Deploy start: repository=%s script=%s ref=%s image_id=%s services=%s",
-            repository,
-            deploy_script,
-            ref,
-            image_id,
-            services,
+            "Deploy start: repository=%s ref=%s command=%s", repository, ref, command
         )
         try:
             process = subprocess.Popen(
-                _build_deploy_command(deploy_script, image_id, services),
-                cwd=work_dir,
+                command,
+                cwd=Path(command[0]).parent,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -247,14 +248,7 @@ def deploy_stream(
         finally:
             if process is not None and process.poll() is None:
                 _terminate_process(process)
-            logger.info(
-                "Deploy finish: repository=%s script=%s ref=%s image_id=%s services=%s",
-                repository,
-                deploy_script,
-                ref,
-                image_id,
-                services,
-            )
+            logger.info("Deploy finish: repository=%s ref=%s", repository, ref)
     finally:
         lock.release()
 
@@ -382,6 +376,41 @@ def deploy(
 
     return DeploymentResponse(
         deploy_stream(repository, deploy_script, image_id, ref, services)
+    )
+
+
+class ConfigDeployment(BaseModel, extra="forbid"):
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40)
+
+
+@app.post("/deploy-config")
+def deploy_config(
+    body: ConfigDeployment,
+    repository: str = Query(...),
+    credentials: HTTPAuthorizationCredentials | None = Depends(auth_scheme),
+) -> StreamingResponse:
+    # Never authorize an infrastructure deployment with the application-wide key.
+    entry = settings.config_repositories.get(repository)
+    if (
+        entry is None
+        or credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not hmac.compare_digest(
+            credentials.credentials.encode(),
+            entry.webhook_secret.get_secret_value().encode(),
+        )
+    ):
+        raise HTTPException(
+            status_code=401, detail="Invalid config webhook credentials."
+        )
+    if not entry.script.is_file() or not os.access(entry.script, os.X_OK):
+        raise HTTPException(
+            status_code=503, detail="Config deploy script is unavailable."
+        )
+    return DeploymentResponse(
+        _script_stream(
+            repository, [str(entry.script), "--commit", body.commit], body.commit
+        )
     )
 
 
