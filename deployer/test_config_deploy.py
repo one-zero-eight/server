@@ -99,6 +99,30 @@ def test_script_failure_and_missing_executable(client, tmp_path):
     assert client.post(URL, headers=AUTH, json={"commit": SHA}).status_code == 503
 
 
+def test_image_api_keeps_script_and_arguments_separate(client, tmp_path, monkeypatch):
+    monkeypatch.setitem(
+        deploy.settings.repositories,
+        REPO,
+        deploy.RepositoryConfig(deploy_script=tmp_path / "deploy config.sh"),
+    )
+    auth = {"Authorization": f"Bearer {deploy.settings.webhook_secret}"}
+    url = f"/deploy?repository={REPO}"
+    payload = {"image_id": "sha256:abc", "ref": "main", "services": ["api-1"]}
+    output = tmp_path / "arguments"
+    for invalid in [{"image_id": "not-an-image"}, {"services": ["--invalid-option"]}]:
+        response = client.post(url, headers=auth, json=payload | invalid)
+        assert response.status_code == 400
+        assert not output.exists()
+    result = client.post(url, headers=auth, json=payload)
+    assert result.text.splitlines()[-1] == "Deployment completed successfully"
+    assert output.read_text().splitlines() == [
+        "--image-id",
+        "sha256:abc",
+        "--service",
+        "api-1",
+    ]
+
+
 def test_config_validation():
     assert Settings(webhook_secret=KEY, repositories={}).config_repositories == {}
     with pytest.raises(ValidationError):

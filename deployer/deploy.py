@@ -77,28 +77,19 @@ def validate_webhook_secret(
         raise HTTPException(status_code=401, detail="Invalid webhook_secret.")
 
 
-def _validate_image_id(image_id: str) -> None:
-    if not IMAGE_ID_PATTERN.fullmatch(image_id):
+def _image_arguments(image_id: str, services: list[str]) -> list[str]:
+    image = IMAGE_ID_PATTERN.fullmatch(image_id)
+    if not image:
         raise HTTPException(
             status_code=400, detail="Invalid image_id format, expected sha256:<hex>."
         )
-
-
-def _validate_services(services: list[str]) -> None:
+    arguments = ["--image-id", image.group()]
     for service in services:
-        if not SERVICE_NAME_PATTERN.fullmatch(service):
-            raise HTTPException(
-                status_code=400, detail=f"Invalid service name: {service}"
-            )
-
-
-def _build_deploy_command(
-    deploy_script: Path, image_id: str, services: list[str]
-) -> list[str]:
-    command = [str(deploy_script), "--image-id", image_id]
-    for service in services:
-        command.extend(["--service", service])
-    return command
+        name = SERVICE_NAME_PATTERN.fullmatch(service)
+        if not name:
+            raise HTTPException(status_code=400, detail="Invalid service name")
+        arguments.extend(["--service", name.group()])
+    return arguments
 
 
 def _deploy_lock(repository: str) -> threading.Lock:
@@ -214,24 +205,31 @@ def deploy_stream(
     ref: str,
     services: list[str],
 ) -> Generator[str]:
-    yield from _script_stream(
-        repository, _build_deploy_command(deploy_script, image_id, services), ref
+    # Validate before constructing the streaming response, not during iteration.
+    return _script_stream(
+        repository, deploy_script, _image_arguments(image_id, services), ref
     )
 
 
-def _script_stream(repository: str, command: list[str], ref: str) -> Generator[str]:
+def _script_stream(
+    repository: str, script: Path, arguments: list[str], ref: str
+) -> Generator[str]:
+    # The executable and working directory come exclusively from host settings.
+    executable = script.absolute()
     lock = _deploy_lock(repository)
     if not (yield from _acquire_deploy_lock(lock, repository)):
         return
     try:
         process: subprocess.Popen[str] | None = None
         logger.info(
-            "Deploy start: repository=%s ref=%s command=%s", repository, ref, command
+            "Deploy start: repository=%s ref=%s script=%s", repository, ref, executable
         )
         try:
             process = subprocess.Popen(
-                command,
-                cwd=Path(command[0]).parent,
+                [str(executable), *arguments],
+                executable=str(executable),
+                cwd=executable.parent,
+                shell=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -351,8 +349,6 @@ def deploy(
     services: list[str] = Body(default=[]),
     _: None = Depends(validate_webhook_secret),
 ) -> StreamingResponse:
-    _validate_image_id(image_id)
-    _validate_services(services)
     logger.info(
         "Deploy request: repository=%s environment=%s ref=%s services=%s",
         repository,
@@ -408,9 +404,7 @@ def deploy_config(
             status_code=503, detail="Config deploy script is unavailable."
         )
     return DeploymentResponse(
-        _script_stream(
-            repository, [str(entry.script), "--commit", body.commit], body.commit
-        )
+        _script_stream(repository, entry.script, ["--commit", body.commit], body.commit)
     )
 
 
