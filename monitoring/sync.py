@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path("/srv/innohassle/server")
@@ -150,8 +151,41 @@ def apply(project, changed):
     ready(project)
 
 
+def github(path):
+    # This public repository needs no GitHub credentials on the internal host.
+    url = "https://api.github.com/repos/one-zero-eight/server/actions/" + path
+    with urllib.request.urlopen(url, timeout=15) as response:
+        return json.load(response)
+
+
+def approved(commit):
+    runs = github(
+        f"workflows/deploy.yaml/runs?branch=main&head_sha={commit}&per_page=10"
+    )["workflow_runs"]
+    # A PR or a run of the old SSH workflow never grants permission to sync.
+    run = next((r for r in runs if r["event"] in ("push", "workflow_dispatch")), None)
+    if not run or not (
+        run["head_branch"] == "main"
+        and run["head_sha"] == commit
+        and run["head_repository"]["full_name"] == "one-zero-eight/server"
+        and run["status"] == "completed"
+        and run["conclusion"] == "success"
+    ):
+        return False
+    # A validation-only workflow can succeed with its deployment jobs skipped.
+    jobs = github(f"runs/{run['id']}/attempts/{run['run_attempt']}/jobs")["jobs"]
+    return any(
+        j["name"] == "Authorize internal sync" and j["conclusion"] == "success"
+        for j in jobs
+    )
+
+
 def sync(host, commit, check=False):
-    if host not in PROJECTS or not re.fullmatch("[0-9a-f]{40}", commit):
+    if commit is None and host != "inh-internal":
+        raise RuntimeError("Polling is only allowed on inh-internal")
+    if host not in PROJECTS or (
+        commit is not None and not re.fullmatch("[0-9a-f]{40}", commit)
+    ):
         raise RuntimeError("Invalid host or commit")
     os.chdir(ROOT)
     state = ROOT / ".git" / "monitoring-applied"
@@ -163,7 +197,20 @@ def sync(host, commit, check=False):
         clean_main()
         head = run("git", "rev-parse", "HEAD")
         run("git", "fetch", "--quiet", "--no-tags", "origin", "refs/heads/main")
-        if run("git", "rev-parse", "FETCH_HEAD") != commit:
+        latest = run("git", "rev-parse", "FETCH_HEAD")
+        if commit is None:
+            if (
+                not check
+                and head == latest
+                and state.exists()
+                and state.read_text().strip() == latest
+            ):
+                return
+            if not approved(latest):
+                print(f"Waiting for deployment approval of {latest}")
+                return
+            commit = latest
+        if latest != commit:
             raise RuntimeError("Requested commit is not the current origin/main")
         run("git", "merge-base", "--is-ancestor", head, commit)
         # Assume the existing checkout has been applied on initial installation.
@@ -207,7 +254,11 @@ def sync(host, commit, check=False):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("--commit", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--commit")
+    mode.add_argument(
+        "--poll", action="store_true", help="Internal timer: require workflow approval"
+    )
     parser.add_argument("--check", action="store_true", help="Preflight only")
     args = parser.parse_args()
     try:

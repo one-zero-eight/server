@@ -1,100 +1,80 @@
-name: Deploy to servers
-
-concurrency:
-  group: server
-  cancel-in-progress: false
+name: Deploy monitoring
 
 on:
+  pull_request:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  deploy-supervisor:
-    name: Deploy to Supervisor server
-    runs-on: [self-hosted, innohassle]
-    environment:
-      name: supervisor
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
-          script_stop: true # Stop script on error
-          command_timeout: 30m
-          script: |
-            cd "${{ secrets.REPOSITORY_ROOT }}"
-            changes=$(git status --porcelain)
-            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
-            test "$(git branch --show-current)" = main
-            git fetch origin main
-            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
-            git merge --ff-only FETCH_HEAD
-            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
-            cd supervisor
-            docker compose build --pull
-            docker compose pull
-            docker compose up -d
-            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 http://localhost:9090/-/ready
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      - name: Test Deployer and host synchronization
+        working-directory: deployer
+        run: |
+          uv run --frozen --with pytest --with httpx python -m pytest -q . ../monitoring
+          uv run --frozen python scripts/generate_settings_schema.py
+          git diff --exit-code -- settings.schema.yaml
+      - name: Validate monitoring configuration
+        run: bash monitoring/validate.sh
 
-  deploy-staging:
-    name: Deploy to Staging server (observable)
-    runs-on: [self-hosted, innohassle]
-    environment:
-      name: staging
+  staging:
+    needs: validate
+    if: >-
+      github.repository == 'one-zero-eight/server' && github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      (vars.MONITORING_ROLLOUT == 'staging' || vars.MONITORING_ROLLOUT == 'all')
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
-          script_stop: true # Stop script on error
-          command_timeout: 30m
-          script: |
-            cd "${{ secrets.REPOSITORY_ROOT }}"
-            changes=$(git status --porcelain)
-            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
-            test "$(git branch --show-current)" = main
-            git fetch origin main
-            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
-            git merge --ff-only FETCH_HEAD
-            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
-            cd observable
-            docker compose build --pull
-            docker compose pull
-            docker compose up -d
+          persist-credentials: false
+      - name: Request deployment of this main commit
+        env:
+          DEPLOYER_URL: ${{ secrets.MONITORING_DEPLOYER_URL }}
+          WEBHOOK_SECRET: ${{ secrets.MONITORING_WEBHOOK_SECRET }}
+          DEPLOYER_PROXY: ${{ secrets.DEPLOYER_PROXY }}
+        run: bash monitoring/request.sh
 
-  deploy-production:
-    name: Deploy to Production server (observable)
-    runs-on: [self-hosted, innohassle]
-    environment:
-      name: production
+  production:
+    needs: staging
+    if: needs.staging.result == 'success' && vars.MONITORING_ROLLOUT == 'all'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
-          script_stop: true # Stop script on error
-          command_timeout: 30m
-          script: |
-            cd "${{ secrets.REPOSITORY_ROOT }}"
-            changes=$(git status --porcelain)
-            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
-            test "$(git branch --show-current)" = main
-            git fetch origin main
-            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
-            git merge --ff-only FETCH_HEAD
-            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
-            cd observable
-            docker compose build --pull
-            docker compose pull
-            docker compose up -d
+          persist-credentials: false
+      - name: Request deployment of this main commit
+        env:
+          DEPLOYER_URL: ${{ secrets.MONITORING_DEPLOYER_URL }}
+          WEBHOOK_SECRET: ${{ secrets.MONITORING_WEBHOOK_SECRET }}
+          DEPLOYER_PROXY: ${{ secrets.DEPLOYER_PROXY }}
+        run: bash monitoring/request.sh
+
+  authorize-internal:
+    # sync.py checks this exact job name and its result, not just workflow success.
+    name: Authorize internal sync
+    needs: production
+    if: needs.production.result == 'success'
+    environment: supervisor
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo 'Authorized this commit for the internal pull timer.'

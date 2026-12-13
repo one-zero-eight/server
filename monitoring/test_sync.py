@@ -114,6 +114,23 @@ def test_exact_advance_and_idempotent_retry(checkout):
     assert not mutations(calls)
 
 
+def test_poll_only_applies_approved_main(checkout, monkeypatch):
+    root, origin, calls = checkout
+    monkeypatch.setattr(sync.socket, "gethostname", lambda: "inh-internal")
+    target = commit(origin, "supervisor/prometheus/alert_rules.yaml")
+    monkeypatch.setattr(sync, "approved", lambda sha: False)
+    sync.sync("inh-internal", None)
+    assert git(root, "rev-parse", "HEAD") != target
+    assert not mutations(calls)
+    monkeypatch.setattr(sync, "approved", lambda sha: sha == target)
+    sync.sync("inh-internal", None)
+    assert git(root, "rev-parse", "HEAD") == target
+    assert len(mutations(calls)) == 1
+    monkeypatch.setattr(sync, "approved", lambda sha: pytest.fail("already applied"))
+    sync.sync("inh-internal", None)
+    assert len(mutations(calls)) == 1
+
+
 def test_internal_checks_persistence_and_reloads_binds(checkout, monkeypatch):
     _, origin, calls = checkout
     monkeypatch.setattr(sync.socket, "gethostname", lambda: "inh-internal")

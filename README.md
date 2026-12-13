@@ -11,7 +11,7 @@ There are 3 hosts in one network:
 - vm21 - Production server.
   It is used for hosting the production services (website, API, bots).
 - vm23 - Internal server.
-  It is used for internal services such as monitoring tools, hosting GitHub runners, etc.
+  It hosts monitoring services. Monitoring deployments do not use a self-hosted GitHub runner.
 
 ### Proxying
 
@@ -56,6 +56,10 @@ All servers are monitored:
   They have exporters for Prometheus (Node Exporter, cAdvisor, Nginx Exporter) and Promtail for pushing logs to Loki.
 
 ## Deploy
+
+[Monitoring rollout and recovery](monitoring/README.md) describes the GitHub-hosted
+workflow, scoped Deployer API hooks and the outbound-only internal timer. Deployment
+is **off by default** until provisioned. The steps below are for initial setup.
 
 ### Set up
 
