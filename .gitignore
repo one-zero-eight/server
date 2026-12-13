@@ -1,4 +1,6 @@
 .env
 .env.local
 .idea
+__pycache__/
+.pytest_cache/
 supervisor/prometheus/*.token
