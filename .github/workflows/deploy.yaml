@@ -27,14 +27,19 @@ jobs:
           script_stop: true # Stop script on error
           command_timeout: 30m
           script: |
-            cd ${{ secrets.REPOSITORY_ROOT }}
-            git reset --hard
-            git checkout ${{ github.ref_name }}
-            git pull
+            cd "${{ secrets.REPOSITORY_ROOT }}"
+            changes=$(git status --porcelain)
+            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
+            test "$(git branch --show-current)" = main
+            git fetch origin main
+            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
+            git merge --ff-only FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
             cd supervisor
             docker compose build --pull
             docker compose pull
             docker compose up -d
+            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 http://localhost:9090/-/ready
 
   deploy-staging:
     name: Deploy to Staging server (observable)
@@ -52,10 +57,14 @@ jobs:
           script_stop: true # Stop script on error
           command_timeout: 30m
           script: |
-            cd ${{ secrets.REPOSITORY_ROOT }}
-            git reset --hard
-            git checkout ${{ github.ref_name }}
-            git pull
+            cd "${{ secrets.REPOSITORY_ROOT }}"
+            changes=$(git status --porcelain)
+            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
+            test "$(git branch --show-current)" = main
+            git fetch origin main
+            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
+            git merge --ff-only FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
             cd observable
             docker compose build --pull
             docker compose pull
@@ -77,10 +86,14 @@ jobs:
           script_stop: true # Stop script on error
           command_timeout: 30m
           script: |
-            cd ${{ secrets.REPOSITORY_ROOT }}
-            git reset --hard
-            git checkout ${{ github.ref_name }}
-            git pull
+            cd "${{ secrets.REPOSITORY_ROOT }}"
+            changes=$(git status --porcelain)
+            test -z "$changes" || { echo 'Local changes; stopping deployment.' >&2; git status --short; exit 1; }
+            test "$(git branch --show-current)" = main
+            git fetch origin main
+            test "$(git rev-parse FETCH_HEAD)" = "${{ github.sha }}"
+            git merge --ff-only FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
             cd observable
             docker compose build --pull
             docker compose pull

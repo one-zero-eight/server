@@ -46,7 +46,7 @@ scrape_configs:
       - targets: [ 'inh-internal:3100' ]
 
   # InNoHassle monorepo staging APIs (vm20)
-  - job_name: 'monorepo-staging'
+  - job_name: 'services-staging'
     scrape_interval: 15s
     metrics_path: /metrics
     authorization:
@@ -73,11 +73,6 @@ scrape_configs:
           env: staging
           stack: monorepo
           service: schedule-assistant
-      - targets: ['10.1.1.20:8013']
-        labels:
-          env: staging
-          stack: monorepo
-          service: guard
       - targets: ['10.1.1.20:8014']
         labels:
           env: staging
@@ -103,3 +98,87 @@ scrape_configs:
           env: staging
           stack: monorepo
           service: tabletennis
+      - targets: ['10.1.1.20:8016']
+        labels:
+          env: staging
+          stack: monorepo
+          service: board-games
+      - targets: ['10.1.1.20:8021']
+        labels:
+          env: staging
+          stack: monorepo
+          service: events
+      - targets: ['10.1.1.20:8025']
+        labels:
+          env: staging
+          stack: monorepo
+          service: timer
+
+  # InNoHassle monorepo production APIs (vm21)
+  - job_name: 'services-production'
+    scrape_interval: 15s
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/monorepo_metrics_bearer.token
+    static_configs:
+      - targets: ['10.1.1.21:8000']
+        labels:
+          env: production
+          stack: monorepo
+          service: schedule
+      - targets: ['10.1.1.21:8008']
+        labels:
+          env: production
+          stack: monorepo
+          service: room-booking
+      - targets: ['10.1.1.21:8009']
+        labels:
+          env: production
+          stack: monorepo
+          service: maps
+      - targets: ['10.1.1.21:8012']
+        labels:
+          env: production
+          stack: monorepo
+          service: schedule-assistant
+      - targets: ['10.1.1.21:8014']
+        labels:
+          env: production
+          stack: monorepo
+          service: clubs
+      - targets: ['10.1.1.21:8015']
+        labels:
+          env: production
+          stack: monorepo
+          service: student-affairs
+      - targets: ['10.1.1.21:8016']
+        labels:
+          env: production
+          stack: monorepo
+          service: board-games
+      - targets: ['10.1.1.21:8017']
+        labels:
+          env: production
+          stack: monorepo
+          service: forms
+      - targets: ['10.1.1.21:8020']
+        labels:
+          env: production
+          stack: monorepo
+          service: when2meet
+      - targets: ['10.1.1.21:8021']
+        labels:
+          env: production
+          stack: monorepo
+          service: events
+      - targets: ['10.1.1.21:8023']
+        labels:
+          env: production
+          stack: monorepo
+          service: tabletennis
+      - targets: ['10.1.1.21:8025']
+        labels:
+          env: production
+          stack: monorepo
+          service: timer

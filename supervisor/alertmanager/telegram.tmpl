@@ -1,31 +1,41 @@
-{{ define "telegram.default.message" }}
-{{ if gt (len .Alerts.Firing) 0 -}}
-<b>Alerts Firing 🔥</b>
-{{- range .Alerts.Firing}}
-    Labels 🏷
-    {{- range .Labels.SortedPairs }}
-      <i>{{ .Name }}</i>: {{ .Value }}
-    {{- end }}
-    Annotations 📝
-    {{- range .Annotations.SortedPairs }}
-      <i>{{ .Name }}</i>: {{ .Value }}
-    {{- end }}
-{{ end -}}
-{{ end -}}
+{{ define "telegram.default.message" -}}
+{{- $sep := "" -}}
 
-{{ if gt (len .Alerts.Resolved) 0 -}}
-<b>Alerts Resolved ✅</b>
-{{- range .Alerts.Resolved}}
-    Labels 🏷
-    {{- range .Labels.SortedPairs }}
-      <i>{{ .Name }}</i>: {{ .Value }}
-    {{- end }}
-    Annotations 📝
-    {{- range .Annotations.SortedPairs }}
-      <i>{{ .Name }}</i>: {{ .Value }}
-    {{- end }}
-{{ end -}}
-{{ end -}}
+{{- range .Alerts.Firing -}}
+{{- $sep -}}
 
-See more at <a href="https://dev.innohassle.ru/grafana/alerting/groups?alertmanager=alertmanager">Grafana</a>
-{{ end }}
+{{- if eq .Labels.alertname "Instance_down" -}}
+{{- if eq .Labels.severity "critical" -}}🚨{{- else if eq .Labels.severity "warning" -}}⚠️{{- else -}}ℹ️{{- end }} <b>{{ .Labels.env }} | Service {{ .Labels.service }}, Instance down</b>
+<i>description</i>: {{ .Annotations.description }}
+
+{{- else if eq .Labels.alertname "RootDiskSpaceWarning" -}}
+⚠️ <b>DISK SPACE WARNING</b>
+Server: {{ .Labels.instance }}
+{{ .Annotations.description }}
+
+{{- else if eq .Labels.alertname "RootDiskSpaceCritical" -}}
+🚨 <b>CRITICAL DISK SPACE</b>
+Server: {{ .Labels.instance }}
+{{ .Annotations.description }}
+
+{{- else -}}
+<b>{{ .Labels.alertname }}</b>
+{{ .Annotations.description }}
+{{- end -}}
+
+{{- $sep = "\n\n" -}}
+{{- end -}}
+
+{{- range .Alerts.Resolved -}}
+{{- $sep -}}
+
+{{- if eq .Labels.alertname "Instance_down" -}}
+✅ <b>{{ .Labels.env }} | Service {{ .Labels.service }}, Instance restored</b>
+
+{{- else -}}
+✅ <b>{{ .Labels.alertname }} resolved</b>
+{{- end -}}
+
+{{- $sep = "\n\n" -}}
+{{- end -}}
+{{- end }}

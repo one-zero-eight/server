@@ -77,7 +77,9 @@ cd supervisor
 docker compose up -d
 ```
 
-On Observable servers run the following command:
+On each Observable server, set `PROMTAIL_SERVER` in `observable/.env` to the host name
+(e.g. `PROMTAIL_SERVER=inh-staging` or `PROMTAIL_SERVER=inh-production`). This sets
+the Loki `server` label; the default is `inh-internal`. Then run:
 ```bash
 cd observable
 docker compose up -d

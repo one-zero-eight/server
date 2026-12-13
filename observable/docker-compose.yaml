@@ -48,10 +48,12 @@ services:
   promtail:
     image: grafana/promtail:3.0.0
     restart: always
+    environment:
+      PROMTAIL_SERVER: "${PROMTAIL_SERVER:-inh-internal}"
     volumes:
       - "/var/log:/var/log:ro"
       - "/var/lib/docker/containers:/var/lib/docker/containers:ro"
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "./promtail:/etc/promtail"
       - "/etc/hosts:/etc/hosts:ro"
-    command: -config.file=/etc/promtail/promtail-config.yaml
+    command: -config.file=/etc/promtail/promtail-config.yaml -config.expand-env=true

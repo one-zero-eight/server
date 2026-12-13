@@ -26,5 +26,15 @@ schema_config:
         prefix: index_
         period: 24h
 
+# 90 days online. Keep the markers on the same persistent volume as the TSDB.
+limits_config:
+  retention_period: 2160h
+
+compactor:
+  working_directory: /tmp/loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+  retention_delete_worker_count: 2
+
 ruler:
   alertmanager_url: http://alertmanager:9093

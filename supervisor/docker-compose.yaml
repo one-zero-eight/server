@@ -29,6 +29,8 @@ services:
     environment:
       - GF_SERVER_SERVE_FROM_SUB_PATH=true
       - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:3000/grafana}
+      - GF_INSTALL_PLUGINS=volkovlabs-variable-panel 3.5.0,marcusolsson-dynamictext-panel 4.5.0
+      - GF_FEATURE_TOGGLES_ENABLE=groupToNestedTableTransformation
 
   loki:
     image: grafana/loki:3.0.0
@@ -36,7 +38,8 @@ services:
     ports:
       - "3100:3100"
     volumes:
-      - "./loki:/etc/loki"
+      - "./loki:/etc/loki:ro"
+      - "loki_data:/tmp/loki"
     command: -config.file=/etc/loki/loki-config.yaml
 
   alertmanager:
@@ -54,3 +57,4 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:
