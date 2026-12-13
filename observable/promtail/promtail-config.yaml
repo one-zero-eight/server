@@ -14,6 +14,14 @@ clients:
 
 scrape_configs:
   - job_name: local
+    pipeline_stages:
+      # Only Docker daemon debug messages in syslog, never auth or kernel logs.
+      - match:
+          selector: '{filename="/var/log/syslog"}'
+          stages:
+            - drop:
+                expression: ' dockerd(\[[0-9]+\])?: (time="[^"]+" )?level=debug '
+                drop_counter_reason: dockerd_debug
     static_configs:
       - targets:
           - localhost
@@ -53,6 +61,14 @@ scrape_configs:
     pipeline_stages:
       # Parse Docker JSON log format
       - docker: {}
+
+      # Do not feed routine per-table INFO messages back into Loki.
+      - match:
+          selector: '{container="supervisor-loki-1"}'
+          stages:
+            - drop:
+                expression: '^level=info .*caller=(index_set|compactor|table_manager|table)\.go:[0-9]+ .*msg="((finished )?(uploading|compacting) table|cleaning up unwanted indexes from table|listed files|building table cache|table cache built)( |")'
+                drop_counter_reason: loki_table_info
 
       # Try to parse Python exception traces
       #- multiline:
