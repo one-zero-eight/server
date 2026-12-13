@@ -193,6 +193,21 @@ def test_rejects_without_updating_checkout(checkout, monkeypatch, reason):
     assert not mutations(calls)
 
 
+def test_incoming_tracked_file_cannot_overwrite_local_env(checkout):
+    root, origin, calls = checkout
+    env = root / "observable/.env"
+    env.write_text("PROMTAIL_SERVER=inh-staging")
+    before = git(root, "rev-parse", "HEAD")
+    (origin / "observable/.env").write_text("replacement")
+    git(origin, "add", "-f", "observable/.env")
+    target = commit(origin, "notes")
+    with pytest.raises(RuntimeError, match="git merge"):
+        sync.sync("inh-staging", target)
+    assert git(root, "rev-parse", "HEAD") == before
+    assert env.read_text() == "PROMTAIL_SERVER=inh-staging"
+    assert not mutations(calls)
+
+
 def test_check_only_and_lock(checkout):
     root, origin, calls = checkout
     before = git(root, "rev-parse", "HEAD")

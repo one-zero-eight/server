@@ -107,5 +107,6 @@ def test_config_validation():
         ConfigRepository(script="/bin/true", webhook_secret="short")
     entry = ConfigRepository(script="/bin/true", webhook_secret=KEY)
     for secret, repos in [(KEY, {REPO: entry}), (OTHER, {REPO: entry, "other": entry})]:
-        with pytest.raises(ValidationError, match="dedicated secrets"):
+        with pytest.raises(ValidationError, match="dedicated secrets") as error:
             Settings(webhook_secret=secret, repositories={}, config_repositories=repos)
+        assert secret not in str(error.value)

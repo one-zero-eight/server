@@ -239,7 +239,9 @@ def sync(host, commit, check=False):
         if not state.exists():
             state.write_text(base)
         if head != commit:
-            run("git", "merge", "--ff-only", commit)
+            # Ignored files (e.g. .env) are not reported by git status. Git's
+            # default fast-forward would overwrite them if upstream added one.
+            run("git", "merge", "--ff-only", "--no-overwrite-ignore", commit)
         clean_main()
         if run("git", "rev-parse", "HEAD") != commit:
             raise RuntimeError("Unexpected revision after fast-forward")

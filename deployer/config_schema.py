@@ -12,7 +12,9 @@ from pydantic import (
 
 
 class SettingBaseModel(BaseModel):
-    model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
+    model_config = ConfigDict(
+        use_attribute_docstrings=True, extra="forbid", hide_input_in_errors=True
+    )
 
 
 class RepositoryConfig(SettingBaseModel):
