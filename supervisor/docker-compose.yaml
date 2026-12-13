@@ -36,7 +36,8 @@ services:
     ports:
       - "3100:3100"
     volumes:
-      - "./loki:/etc/loki"
+      - "./loki:/etc/loki:ro"
+      - "loki_data:/tmp/loki"
     command: -config.file=/etc/loki/loki-config.yaml
 
   alertmanager:
@@ -54,3 +55,4 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:
