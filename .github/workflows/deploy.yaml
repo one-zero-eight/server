@@ -35,7 +35,9 @@ jobs:
             docker compose build --pull
             docker compose pull
             docker compose up -d
-
+            curl --fail --silent --show-error \ 
+                --retry 20 --retry-all-errors --retry-delay 1 --max-time 2 \
+                http://localhost:9090/-/ready
   deploy-staging:
     name: Deploy to Staging server (observable)
     runs-on: [self-hosted, innohassle]
