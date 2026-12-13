@@ -114,7 +114,7 @@ scrape_configs:
           stack: monorepo
           service: timer
 
-# InNoHassle monorepo production APIs (vm21)
+  # InNoHassle monorepo production APIs (vm21)
   - job_name: 'services-production'
     scrape_interval: 15s
     metrics_path: /metrics
@@ -182,5 +182,3 @@ scrape_configs:
           env: production
           stack: monorepo
           service: timer
-
-

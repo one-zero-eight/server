@@ -1,8 +1,7 @@
 groups:
   - name: alerts
     rules:
-
-          # Alert when instance goes down (everything except staging)
+      # Alert when instance goes down (everything except staging)
       - alert: Instance_down
         expr: up{job!="services-staging", instance!~"inh-staging:.*"} == 0
         for: 1m
@@ -11,7 +10,7 @@ groups:
         annotations:
           description: '{{ $labels.instance }} of job {{ $labels.job }} has been down for more than 1 minute!'
 
-          # Staging restarts on every deploy: alert only when it stays down
+      # Staging restarts on every deploy: alert only when it stays down
       - alert: Instance_down
         expr: up{job="services-staging"} == 0 or up{instance=~"inh-staging:.*"} == 0
         for: 15m
@@ -21,25 +20,23 @@ groups:
         annotations:
           description: '{{ $labels.instance }} of job {{ $labels.job }} has been down for more than 15 minutes!'
 
-          # Free server disk space < 15 Gb
-      - alert: RootDiskSpaceWarning 
+      # Free server disk space < 15 Gb
+      - alert: RootDiskSpaceWarning
         expr: |
-            node_filesystem_avail_bytes{mountpoint="/"} < 15 * 1024^3
-            and
-            node_filesystem_avail_bytes{mountpoint="/"} >= 5 * 1024^3
+          node_filesystem_avail_bytes{mountpoint="/"} < 15 * 1024^3
+          and
+          node_filesystem_avail_bytes{mountpoint="/"} >= 5 * 1024^3
         for: 5m
         labels:
           severity: warning
         annotations:
           description: 'Disk on {{ $labels.instance }} has less than 15 Gb available'
 
-          # Free server disk space < 5 Gb
+      # Free server disk space < 5 Gb
       - alert: RootDiskSpaceCritical
         expr: node_filesystem_avail_bytes{mountpoint="/"} < 5 * 1024^3
         for: 2m
         labels:
           severity: critical
         annotations:
-                description: 'Disk on {{ $labels.instance }} has less than 5 Gb available'
-
-
+          description: 'Disk on {{ $labels.instance }} has less than 5 Gb available'
