@@ -58,6 +58,11 @@ scrape_configs:
           env: staging
           stack: monorepo
           service: schedule
+      - targets: ['10.1.1.20:8001']
+        labels:
+          env: staging
+          stack: monorepo
+          service: music-room
       - targets: ['10.1.1.20:8008']
         labels:
           env: staging
@@ -68,6 +73,11 @@ scrape_configs:
           env: staging
           stack: monorepo
           service: maps
+      - targets: ['10.1.1.20:8011']
+        labels:
+          env: staging
+          stack: monorepo
+          service: printers
       - targets: ['10.1.1.20:8012']
         labels:
           env: staging
@@ -127,6 +137,11 @@ scrape_configs:
           env: production
           stack: monorepo
           service: schedule
+      - targets: ['10.1.1.21:8001']
+        labels:
+          env: production
+          stack: monorepo
+          service: music-room
       - targets: ['10.1.1.21:8008']
         labels:
           env: production
@@ -137,6 +152,11 @@ scrape_configs:
           env: production
           stack: monorepo
           service: maps
+      - targets: ['10.1.1.21:8011']
+        labels:
+          env: production
+          stack: monorepo
+          service: printers
       - targets: ['10.1.1.21:8012']
         labels:
           env: production
