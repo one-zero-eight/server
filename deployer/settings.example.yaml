@@ -5,6 +5,12 @@ app_root_path: ""
 deploy_timeout_seconds: 1800
 heartbeat_interval_seconds: 15
 
+# Only enable after installing a host-local script and generating a dedicated key.
+# config_repositories:
+#   one-zero-eight/server:
+#     script: /usr/local/libexec/inh-deploy-monitoring
+#     webhook_secret: <unique-random-key>
+
 repositories:
   one-zero-eight/monorepo:
     deploy_script: /srv/innohassle/monorepo/deploy.sh

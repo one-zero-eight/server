@@ -1,0 +1,10 @@
+# Include inside the api.innohassle.ru server block on inh-production.
+location = /deployer/internal-v0/deploy-config {
+    limit_except POST { deny all; }
+    client_max_body_size 1k;
+    include proxy_params;
+    proxy_pass http://inh-internal:9999/deploy-config;
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_next_upstream off;
+}

@@ -1,16 +1,37 @@
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 
 class SettingBaseModel(BaseModel):
-    model_config = ConfigDict(use_attribute_docstrings=True, extra="forbid")
+    model_config = ConfigDict(
+        use_attribute_docstrings=True, extra="forbid", hide_input_in_errors=True
+    )
 
 
 class RepositoryConfig(SettingBaseModel):
     deploy_script: Path | None = None
     static_dir: Path | None = None
+
+
+class ConfigRepository(SettingBaseModel):
+    script: Path
+    webhook_secret: SecretStr = Field(min_length=32)
+
+    @field_validator("script")
+    @classmethod
+    def absolute_script(cls, path: Path) -> Path:
+        if not path.is_absolute():
+            raise ValueError("Config deployment requires an absolute script path")
+        return path
 
 
 class Settings(SettingBaseModel):
@@ -21,6 +42,19 @@ class Settings(SettingBaseModel):
     heartbeat_interval_seconds: int = Field(default=15, gt=0)
     repositories: dict[str, RepositoryConfig | dict[str, RepositoryConfig]]
     "A dictionary of repositories to deploy. The key is the repository name, and the value is a RepositoryConfig object. The RepositoryConfig object can be a single object, or a dictionary with the keys to be environment names (f.e. staging, pre, production)."
+
+    config_repositories: dict[str, ConfigRepository] = Field(default_factory=dict)
+    "Opt-in, commit-only deployments with a separate key per repository."
+
+    @model_validator(mode="after")
+    def unique_config_secrets(self) -> Settings:
+        seen = {self.webhook_secret}
+        for entry in self.config_repositories.values():
+            secret = entry.webhook_secret.get_secret_value()
+            if secret in seen:
+                raise ValueError("Config webhooks must use distinct, dedicated secrets")
+            seen.add(secret)
+        return self
 
     @classmethod
     def from_yaml(cls, path: Path) -> Settings:

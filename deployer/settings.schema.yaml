@@ -1,5 +1,23 @@
 $schema: https://json-schema.org/draft-07/schema
 $defs:
+  ConfigRepository:
+    additionalProperties: false
+    properties:
+      script:
+        format: path
+        title: Script
+        type: string
+      webhook_secret:
+        format: password
+        minLength: 32
+        title: Webhook Secret
+        type: string
+        writeOnly: true
+    required:
+    - script
+    - webhook_secret
+    title: ConfigRepository
+    type: object
   RepositoryConfig:
     additionalProperties: false
     properties:
@@ -56,6 +74,12 @@ properties:
       can be a single object, or a dictionary with the keys to be environment names
       (f.e. staging, pre, production).
     title: Repositories
+    type: object
+  config_repositories:
+    additionalProperties:
+      $ref: '#/$defs/ConfigRepository'
+    description: Opt-in, commit-only deployments with a separate key per repository.
+    title: Config Repositories
     type: object
 required:
 - webhook_secret
